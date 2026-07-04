@@ -1,0 +1,13 @@
+# Движок конвертации (Microsoft MarkItDown) со всеми конвертерами
+markitdown[all]>=0.1.1
+# PDF-операции
+pymupdf>=1.24.0
+pikepdf>=9.0.0
+# Изображения
+Pillow>=10.0.0
+img2pdf>=0.5.1
+# OCR (нужны системные tesseract + ghostscript, ставятся в Dockerfile)
+ocrmypdf>=16.0.0
+pytesseract>=0.3.10
+# Клиент MCP (опциональный путь конвертации через сервер-"глаза")
+mcp>=1.0.0

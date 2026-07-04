@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF EDITOR — Панель управления</title>
+<style>
+  :root{
+    --bg:#0d1017; --panel:#151a23; --panel2:#1b212c; --border:#232b38;
+    --txt:#e6e9ef; --muted:#8a93a6; --accent:#5b9dff; --ok:#2ecc71; --err:#e74c3c;
+    --warn:#f1c40f; --chip:#222a38;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
+  header{display:flex;align-items:center;gap:1rem;padding:.8rem 1.2rem;background:var(--panel);
+    border-bottom:1px solid var(--border);position:sticky;top:0;z-index:10;flex-wrap:wrap}
+  header h1{font-size:1.05rem;margin:0}
+  .pills{display:flex;gap:.4rem;flex-wrap:wrap;margin-left:auto}
+  .pill{display:flex;align-items:center;gap:.35rem;background:var(--chip);padding:.25rem .6rem;
+    border-radius:20px;font-size:.75rem;border:1px solid var(--border)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .dot.up{background:var(--ok)} .dot.down{background:var(--err)}
+  nav{display:flex;gap:.2rem;padding:.5rem 1rem;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
+  nav button{background:none;border:none;color:var(--muted);padding:.5rem .9rem;cursor:pointer;
+    border-radius:8px;font-size:.9rem}
+  nav button.active{background:var(--panel2);color:var(--txt)}
+  main{padding:1.2rem;max-width:1200px;margin:0 auto}
+  .grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:1rem}
+  .card h3{margin:.1rem 0 .7rem;font-size:.85rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .big{font-size:1.8rem;font-weight:600}
+  table{width:100%;border-collapse:collapse;font-size:.85rem}
+  td,th{padding:.45rem .5rem;border-bottom:1px solid var(--border);text-align:left}
+  th{color:var(--muted);font-weight:500}
+  .muted{color:var(--muted)} .ok{color:var(--ok)} .err{color:var(--err)} .warn{color:var(--warn)}
+  a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+  button.act{background:var(--accent);color:#fff;border:none;padding:.5rem .9rem;border-radius:8px;cursor:pointer;font-size:.85rem}
+  button.act:hover{filter:brightness(1.1)} button.ghost{background:var(--panel2);color:var(--txt);border:1px solid var(--border)}
+  button.danger{background:var(--err)}
+  input,select,textarea{background:var(--panel2);border:1px solid var(--border);color:var(--txt);
+    padding:.5rem .6rem;border-radius:8px;font-size:.85rem;width:100%;font-family:inherit}
+  textarea{min-height:90px;resize:vertical;font-family:ui-monospace,Consolas,monospace}
+  .row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:end;margin-bottom:.8rem}
+  .row>div{flex:1;min-width:140px} label{display:block;font-size:.75rem;color:var(--muted);margin-bottom:.25rem}
+  .out{background:#0a0d13;border:1px solid var(--border);border-radius:8px;padding:.7rem;
+    font-family:ui-monospace,Consolas,monospace;font-size:.8rem;white-space:pre-wrap;max-height:400px;overflow:auto;margin-top:.7rem}
+  .skill{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:.5rem .7rem;cursor:pointer;margin:.25rem 0}
+  .skill:hover{border-color:var(--accent)} .skill .t{font-size:.75rem;color:var(--muted)}
+  .badge{font-size:.65rem;padding:.1rem .4rem;border-radius:5px;background:var(--chip);color:var(--muted)}
+  .badge.llm{background:#2a3a5c;color:#9cc2ff}
+  .tag{display:inline-block;background:var(--chip);border:1px solid var(--border);border-radius:6px;
+    padding:.1rem .45rem;font-size:.72rem;margin:.1rem}
+  .hidden{display:none}
+  .status-run{color:var(--warn)} .status-done{color:var(--ok)} .status-error{color:var(--err)}
+  .flex{display:flex;gap:.5rem;align-items:center}
+  h2.section{font-size:1.1rem;margin:.2rem 0 1rem}
+</style>
+</head>
+<body>
+<header>
+  <h1>🗂️ PDF EDITOR — Панель управления</h1>
+  <div class="pills" id="pills"></div>
+</header>
+<nav id="nav">
+  <button data-tab="overview" class="active">Мониторинг</button>
+  <button data-tab="files">Файлы</button>
+  <button data-tab="skills">Скилы</button>
+  <button data-tab="rag">RAG / БД</button>
+  <button data-tab="academic">Академические</button>
+  <button data-tab="tasks">Задачи</button>
+</nav>
+<main>
+  <section id="tab-overview"></section>
+  <section id="tab-files" class="hidden"></section>
+  <section id="tab-skills" class="hidden"></section>
+  <section id="tab-rag" class="hidden"></section>
+  <section id="tab-academic" class="hidden"></section>
+  <section id="tab-tasks" class="hidden"></section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

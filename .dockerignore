@@ -1,0 +1,13 @@
+# Крупные/ненужные для образа платформы вещи.
+markitdown-main/
+*.zip
+**/__pycache__/
+**/*.pyc
+.git/
+.venv/
+venv/
+qdrant_db/
+shared_workspace/
+.env
+*.md
+!README.md

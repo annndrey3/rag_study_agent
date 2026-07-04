@@ -1,0 +1,160 @@
+services:
+  # MCP Server — «глаза» (MarkItDown). Порт 5180.
+  # ENTRYPOINT образа = markitdown-mcp, поэтому command — только флаги.
+  markitdown-mcp:
+    build:
+      context: ./markitdown-main/packages/markitdown-mcp
+    environment:
+      - MARKITDOWN_ENABLE_PLUGINS=true
+    ports:
+      - "5180:5180"
+    command: ["--http", "--host", "0.0.0.0", "--port", "5180"]
+    volumes:
+      - ./shared_workspace:/app/workspace
+    networks:
+      - agent-net
+
+  # Qdrant — векторная база для RAG. Порт 5185 (API 6333).
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "5185:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - agent-net
+
+  # Ollama — локальные модели. ОПЦИОНАЛЬНО (профиль local-ollama). Порт 5184.
+  # По умолчанию сервисы используют НАТИВНУЮ Ollama на хосте (GPU + уже
+  # скачанные модели) через host.docker.internal. Контейнерная Ollama нужна
+  # лишь для полностью самодостаточного развёртывания без нативной установки.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["local-ollama"]
+    ports:
+      - "5184:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - agent-net
+    # Для GPU (Linux + nvidia-container-toolkit) раскомментируй:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # Study Agent — исполнитель скилов (core + processor). Статус на 5181.
+  study-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pdf-platform
+    command: ["python", "worker.py"]
+    depends_on:
+      - qdrant
+      - markitdown-mcp
+    environment:
+      - WORKSPACE=/app/workspace
+      - PORT=5181
+      - AUTO_CONVERT=1
+      - USE_MCP=0
+      - MCP_SERVER_URL=http://markitdown-mcp:5180/mcp
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+      - QDRANT_URL=${QDRANT_URL:-http://qdrant:6333}
+      - LLM_FAST_MODEL=${LLM_FAST_MODEL:-gemma2:2b}
+      - LLM_LOCAL_QUALITY_MODEL=${LLM_LOCAL_QUALITY_MODEL:-gemma2:2b}
+      - LLM_EMBED_MODEL=${LLM_EMBED_MODEL:-nomic-embed-text}
+      - LLM_QUALITY_MODEL=${LLM_QUALITY_MODEL:-gpt-4o}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "5181:5181"
+    volumes:
+      - ./shared_workspace:/app/workspace
+    networks:
+      - agent-net
+
+  # Orchestrator — «мозг» (core.Router). Статус/планирование на 5182.
+  orchestrator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pdf-platform
+    command: ["python", "brain.py"]
+    depends_on:
+      - study-agent
+      - qdrant
+    environment:
+      - WORKSPACE=/app/workspace
+      - PORT=5182
+      - GOAL=${GOAL:-}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+      - QDRANT_URL=${QDRANT_URL:-http://qdrant:6333}
+      - LLM_FAST_MODEL=${LLM_FAST_MODEL:-gemma2:2b}
+      - LLM_LOCAL_QUALITY_MODEL=${LLM_LOCAL_QUALITY_MODEL:-gemma2:2b}
+      - LLM_EMBED_MODEL=${LLM_EMBED_MODEL:-nomic-embed-text}
+      - LLM_QUALITY_MODEL=${LLM_QUALITY_MODEL:-gpt-4o}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "5182:5182"
+    volumes:
+      - ./shared_workspace:/app/workspace
+    networks:
+      - agent-net
+
+  # Web-Dev Agent — простой дашборд файлов. Порт 5183.
+  web-agent:
+    build: ./agents/webdev
+    environment:
+      - WORKSPACE=/app/workspace
+      - PORT=5183
+    ports:
+      - "5183:5183"
+    volumes:
+      - ./shared_workspace:/app/workspace
+    networks:
+      - agent-net
+
+  # Web UI — полноценная панель управления (мониторинг, БД, скилы, академика).
+  # Порт 5186. Тот же образ платформы (core+processor), запуск через uvicorn.
+  webui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pdf-platform
+    command: ["uvicorn", "webui.app:app", "--host", "0.0.0.0", "--port", "5186"]
+    depends_on:
+      - qdrant
+      - study-agent
+      - markitdown-mcp
+    environment:
+      - WORKSPACE=/app/workspace
+      - QDRANT_URL=${QDRANT_URL:-http://qdrant:6333}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+      - LLM_FAST_MODEL=${LLM_FAST_MODEL:-gemma2:2b}
+      - LLM_LOCAL_QUALITY_MODEL=${LLM_LOCAL_QUALITY_MODEL:-gemma2:2b}
+      - LLM_EMBED_MODEL=${LLM_EMBED_MODEL:-nomic-embed-text}
+      - LLM_QUALITY_MODEL=${LLM_QUALITY_MODEL:-gpt-4o}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "5186:5186"
+    volumes:
+      - ./shared_workspace:/app/workspace
+    networks:
+      - agent-net
+
+volumes:
+  qdrant_data:
+  ollama_data:
+
+networks:
+  agent-net:
+    driver: bridge
