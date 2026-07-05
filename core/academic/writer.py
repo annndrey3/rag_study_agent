@@ -31,8 +31,10 @@ def _clean_title(title: str) -> str:
     return t.strip() or str(title).strip()
 
 from ..llm import LLMGateway
+from ..proc import import_processor
 from ..rag import RagService
 from . import export
+from .methodology import RequirementsSpec, check_compliance, extract_spec
 from .templates import (
     DEFAULT_META,
     WORK_TYPES,
@@ -99,28 +101,57 @@ class AcademicWriter:
                 for i in range(1, n + 1)]
 
     # ------------------------------------------------------------------ #
-    def _draft(self, topic: str, unit_title: str, collection: str, words: int) -> str:
+    def _draft(self, topic: str, unit_title: str, collection: str, words: int,
+               rules_hint: str = "") -> str:
         context = self._rag_context(unit_title, collection)
         prompt = (
             f"Робота на тему «{topic}».\n"
             f"Напиши текст для частини «{unit_title}» у науковому стилі, "
             f"обсягом приблизно {words} слів, зв'язно, без води.\n"
         )
+        if rules_hint:
+            prompt += f"\nСувора вимога методички (дотримуйся неухильно):\n{rules_hint}\n"
         if context:
             prompt += f"\nСпирайся ТІЛЬКИ на ці джерела (не вигадуй фактів):\n{context}\n"
         return self.gateway.chat(
             prompt,
-            system="Ти academic writer. Пишеш академічний текст українською мовою.",
+            system="Ти academic writer. Пишеш академічний текст українською мовою, "
+                   "суворо за вимогами методички.",
             tier=os.getenv("LLM_SECTION_TIER", "fast"),
         ).strip()
 
-    def intro(self, topic: str, collection: str, spec: Dict[str, Any]) -> str:
+    @staticmethod
+    def _read_text(path: str) -> str:
+        """Прочитать методичку в текст (Markdown-конвертация при необходимости)."""
+        p = Path(path)
+        if p.suffix.lower() in {".md", ".markdown", ".txt"}:
+            return p.read_text(encoding="utf-8", errors="ignore")
+        return import_processor().convert.to_markdown(str(p))
+
+    @staticmethod
+    def _rules_hint(rules: Optional[RequirementsSpec]) -> str:
+        """Короткая строка ключевых количественных/прочих требований для промпта."""
+        if not rules:
+            return ""
+        bits: List[str] = [f"{k}: не менше {v}" for k, v in (rules.quantitative or {}).items()]
+        bits += [n for n in (rules.raw_notes or [])[:4]]
+        return "; ".join(b for b in bits if b)
+
+    def intro(self, topic: str, collection: str, spec: Dict[str, Any],
+              rules: Optional[RequirementsSpec] = None) -> str:
         context = self._rag_context(topic, collection, top_k=5)
+        parts = (
+            rules.required_intro_parts if rules and rules.required_intro_parts
+            else ["актуальність теми", "мету роботи", "завдання (3–5 пунктів)",
+                  "об'єкт", "предмет дослідження"]
+        )
         prompt = (
             f"Напиши розділ «Вступ» для роботи «{topic}» ({spec['label']}) українською.\n"
-            "Обов'язково розкрий: актуальність теми, мету роботи, завдання (3–5 пунктів), "
-            "об'єкт та предмет дослідження.\n"
+            f"Обов'язково розкрий: {', '.join(parts)}.\n"
         )
+        if rules and rules.intro_pages:
+            pages = rules.intro_pages
+            prompt += f"Обсяг Вступу: {pages[0]}–{pages[-1]} сторінок.\n"
         if context:
             prompt += f"\nКонтекст джерел:\n{context[:1500]}\n"
         return self.gateway.chat(
@@ -178,10 +209,19 @@ class AcademicWriter:
         meta: Optional[Dict[str, Any]] = None,
         formats: Sequence[str] = ("md", "docx"),
         out_dir: Optional[str] = None,
+        methodology: Optional[str] = None,
     ) -> Dict[str, Any]:
         wt = normalize_work_type(work_type)
         spec = WORK_TYPES[wt]
         meta = {**DEFAULT_META, **(meta or {})}
+
+        # 0. Методичка -> спецификация правил (НЕ в контент-RAG: это правила).
+        rules: Optional[RequirementsSpec] = None
+        if methodology:
+            m_path = Path(methodology) if Path(methodology).is_absolute() else Path(workspace) / methodology
+            if m_path.exists():
+                rules = extract_spec(self._read_text(str(m_path)), self.gateway)
+        rules_hint = self._rules_hint(rules)
 
         # 1. Ингестия источников
         ingested = None
@@ -192,11 +232,17 @@ class AcademicWriter:
             elif src_path.is_file():
                 ingested = self.rag.ingest_file(str(src_path), collection=collection)
 
-        # 2. План
-        sections = self.plan(topic, collection, spec)
+        # 2. План: из методички (жёстко) либо генеративный/шаблонный.
+        if rules and rules.required_sections:
+            sections = [
+                {"number": str(i), "title": _clean_title(t), "subsections": []}
+                for i, t in enumerate(rules.required_sections, start=1)
+            ]
+        else:
+            sections = self.plan(topic, collection, spec)
 
         # 3. Наполнение
-        intro_text = self.intro(topic, collection, spec)
+        intro_text = self.intro(topic, collection, spec, rules=rules)
         words = spec["words_per_unit"]
         for sec in sections:
             if sec["subsections"]:
@@ -204,15 +250,15 @@ class AcademicWriter:
                 subs = []
                 for j, sub_title in enumerate(sec["subsections"], start=1):
                     number = f"{sec['number']}.{j}"
-                    body = self._draft(topic, sub_title, collection, words)
+                    body = self._draft(topic, sub_title, collection, words, rules_hint)
                     subs.append({"number": number, "title": sub_title, "body": body})
                 sec["subsections"] = subs
             else:
-                sec["body"] = self._draft(topic, sec["title"], collection, words)
+                sec["body"] = self._draft(topic, sec["title"], collection, words, rules_hint)
         conclusions_text = self.conclusions(topic, sections, collection)
         references = self.references(collection)
 
-        # 4. Сборка документа
+        # 4. Сборка документа (formatting -> экспорт применяет его детерминированно)
         doc = {
             "meta": {**meta, "work_type": wt, "topic": topic},
             "title_page": build_title_page(meta, spec["label"], topic),
@@ -220,9 +266,13 @@ class AcademicWriter:
             "sections": sections,
             "conclusions": conclusions_text,
             "references": references,
+            "formatting": rules.formatting if rules else None,
         }
 
-        # 5. Экспорт
+        # 5. Проверка соответствия методичке
+        compliance = check_compliance(doc, rules) if rules else None
+
+        # 6. Экспорт
         stem = "".join(c if c.isalnum() or c in " -_" else "_" for c in topic)[:60].strip() or "work"
         out_dir = out_dir or workspace
         files = export.export_work(doc, out_dir, stem, formats=formats)
@@ -232,6 +282,8 @@ class AcademicWriter:
             "work_type": wt,
             "collection": collection,
             "ingested": ingested,
+            "methodology": rules.to_dict() if rules else None,
+            "compliance": compliance,
             "outline": [
                 {"number": s["number"], "title": s["title"],
                  "subsections": [x["title"] for x in s["subsections"]] if s["subsections"] else []}

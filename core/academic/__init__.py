@@ -7,5 +7,12 @@ academic — вертикаль академических работ (курс�
 
 from .writer import AcademicWriter
 from . import export
+from .methodology import RequirementsSpec, check_compliance, extract_spec
 
-__all__ = ["AcademicWriter", "export"]
+__all__ = [
+    "AcademicWriter",
+    "export",
+    "RequirementsSpec",
+    "extract_spec",
+    "check_compliance",
+]

@@ -267,6 +267,7 @@ class AcademicReq(BaseModel):
     collection: str = "coursework"
     meta: Dict[str, Any] = {}
     formats: List[str] = ["md", "docx", "pdf"]
+    methodology: Optional[str] = None  # файл методички -> строгие правила
 
 
 @app.post("/api/academic/write")
@@ -274,8 +275,20 @@ def academic_write(req: AcademicReq) -> Dict[str, Any]:
     tid = _spawn("academic.write", req.topic, lambda: writer.write(
         req.topic, work_type=req.work_type, sources=req.sources,
         collection=req.collection, workspace=WORKSPACE, meta=req.meta,
-        formats=req.formats, out_dir=WORKSPACE,
+        formats=req.formats, out_dir=WORKSPACE, methodology=req.methodology,
     ))
+    return {"task_id": tid}
+
+
+class MethodologyReq(BaseModel):
+    path: str  # файл методички в рабочей папке
+
+
+@app.post("/api/academic/methodology")
+def academic_methodology(req: MethodologyReq) -> Dict[str, Any]:
+    """Извлечь правила из методички и вернуть — «как модель поняла требования»."""
+    tid = _spawn("academic.methodology", req.path,
+                 lambda: registry.run("academic.methodology", path=req.path, workspace=WORKSPACE))
     return {"task_id": tid}
 
 

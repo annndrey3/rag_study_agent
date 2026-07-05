@@ -11,9 +11,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Optional
 
-from .academic import AcademicWriter
+from .academic import AcademicWriter, extract_spec
 from .llm import LLMGateway
 from .proc import import_processor
 from .rag import RagService
@@ -182,21 +183,37 @@ def _register_academic_pipeline(reg: SkillRegistry, gw: LLMGateway, rag: RagServ
 
     def write(topic: str, work_type: str = "курсова", sources=None,
               collection: str = "coursework", meta=None, formats=None,
-              workspace: str = "."):
+              methodology=None, workspace: str = "."):
         return writer.write(
             topic, work_type=work_type, sources=sources, collection=collection,
             workspace=workspace, meta=meta, formats=formats or ["md", "docx"],
-            out_dir=workspace,
+            out_dir=workspace, methodology=methodology,
         )
+
+    def read_methodology(path: str, workspace: str = "."):
+        m = Path(path) if Path(path).is_absolute() else Path(workspace) / path
+        if not m.exists():
+            raise FileNotFoundError(f"Методичку не знайдено: {m}")
+        return extract_spec(writer._read_text(str(m)), gw).to_dict()
 
     reg.register(Skill(
         "academic.write",
-        "Украинская академработа целиком: тип -> титул -> Вступ -> розділи/підрозділи -> Висновки -> джерела -> DOCX/PDF",
+        "Украинская академработа целиком: тип -> титул -> Вступ -> розділи/підрозділи -> Висновки -> джерела -> DOCX/PDF. "
+        "С methodology= правила берутся строго из методички + отчёт о соответствии.",
         write, category="academic", tier="quality",
         params={"topic": "str", "work_type": "реферат|курсова|дипломна|самостійна",
-                "sources": "str? (папка/файл)", "collection": "str?",
+                "sources": "str? (папка/файл з матеріалами)", "collection": "str?",
                 "meta": "dict? (university/faculty/author/supervisor/...)",
-                "formats": "list?", "workspace": "str?"},
+                "formats": "list?",
+                "methodology": "str? (файл методички -> строгі правила й перевірка)",
+                "workspace": "str?"},
+        source="llm",
+    ))
+    reg.register(Skill(
+        "academic.methodology",
+        "Прочитати методичку і повернути витягнуті правила (специфікацію) — перевірити, як модель зрозуміла вимоги",
+        read_methodology, category="academic", tier="quality",
+        params={"path": "str (файл методички)", "workspace": "str?"},
         source="llm",
     ))
 

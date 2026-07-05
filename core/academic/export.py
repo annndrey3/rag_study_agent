@@ -78,49 +78,93 @@ def to_markdown_file(doc: Dict[str, Any], out_path: str) -> str:
 
 
 # --------------------------------------------------------------------------- #
+def _fmt(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Правила оформления: из doc['formatting'] (из методички) поверх дефолта."""
+    from .methodology import DEFAULT_FORMATTING
+    return {**DEFAULT_FORMATTING, **(doc.get("formatting") or {})}
+
+
 def to_docx(doc: Dict[str, Any], out_path: str) -> str:
     from docx import Document
-    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
-    from docx.shared import Pt
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK, WD_LINE_SPACING
+    from docx.oxml.ns import qn
+    from docx.shared import Cm, Pt
+
+    fmt = _fmt(doc)
+    font_name = fmt.get("font", "Times New Roman")
+    size = int(fmt.get("size_pt", 14))
+    spacing = float(fmt.get("line_spacing", 1.5))
+    margins = fmt.get("margins_cm") or {}
 
     d = Document()
 
-    # Титульний аркуш
+    def _apply_font(rpr_owner):
+        rpr = rpr_owner.get_or_add_rPr()
+        rfonts = rpr.get_or_add_rFonts()
+        for attr in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"):
+            rfonts.set(qn(attr), font_name)
+
+    # Базовый стиль: Times New Roman 14, інтервал 1.5 (в т.ч. для кириллицы).
+    normal = d.styles["Normal"]
+    normal.font.name = font_name
+    normal.font.size = Pt(size)
+    _apply_font(normal.element)
+    normal.paragraph_format.line_spacing = spacing
+    normal.paragraph_format.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+
+    # Поля страницы.
+    for section in d.sections:
+        for edge in ("top", "bottom", "left", "right"):
+            if margins.get(edge) is not None:
+                setattr(section, f"{edge}_margin", Cm(float(margins[edge])))
+
+    def heading(text: str, level: int = 1):
+        p = d.add_paragraph()
+        label = text.upper() if (level == 1 and fmt.get("heading_upper", True)) else text
+        run = p.add_run(label)
+        run.bold = bool(fmt.get("heading_bold", True))
+        run.font.name = font_name
+        run.font.size = Pt(size)
+        _apply_font(run._element)
+        p.alignment = (
+            WD_ALIGN_PARAGRAPH.CENTER
+            if level == 1 and fmt.get("heading_center", True)
+            else WD_ALIGN_PARAGRAPH.LEFT
+        )
+        return p
+
+    def body(text: str):
+        for para in _paras(text):
+            d.add_paragraph(para)
+
+    # Титульний аркуш (по центру).
     for line in doc.get("title_page", "").split("\n"):
         p = d.add_paragraph(line)
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     d.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
 
     # Зміст
-    d.add_heading("ЗМІСТ", level=1)
+    heading("ЗМІСТ", 1)
     for level, label in _toc_entries(doc):
         p = d.add_paragraph(label)
         if level:
             p.paragraph_format.left_indent = Pt(24)
     d.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
 
-    # Вступ
-    d.add_heading("ВСТУП", level=1)
-    for para in _paras(doc.get("intro", "")):
-        d.add_paragraph(para)
+    heading("ВСТУП", 1)
+    body(doc.get("intro", ""))
 
-    # Розділи
     for s in doc.get("sections", []):
-        d.add_heading(f"{s['number']} {s['title']}", level=1)
-        for para in _paras(s.get("body", "")):
-            d.add_paragraph(para)
+        heading(f"{s['number']} {s['title']}", 1)
+        body(s.get("body", ""))
         for sub in s.get("subsections") or []:
-            d.add_heading(f"{sub['number']} {sub['title']}", level=2)
-            for para in _paras(sub["body"]):
-                d.add_paragraph(para)
+            heading(f"{sub['number']} {sub['title']}", 2)
+            body(sub["body"])
 
-    # Висновки
-    d.add_heading("ВИСНОВКИ", level=1)
-    for para in _paras(doc.get("conclusions", "")):
-        d.add_paragraph(para)
+    heading("ВИСНОВКИ", 1)
+    body(doc.get("conclusions", ""))
 
-    # Список джерел
-    d.add_heading("СПИСОК ВИКОРИСТАНИХ ДЖЕРЕЛ", level=1)
+    heading("СПИСОК ВИКОРИСТАНИХ ДЖЕРЕЛ", 1)
     for i, r in enumerate(doc.get("references") or [], 1):
         d.add_paragraph(f"{i}. {r}")
 
@@ -149,10 +193,21 @@ def to_pdf(doc: Dict[str, Any], out_path: str) -> str:
     from reportlab.lib.units import cm
     from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer
 
+    fmt = _fmt(doc)
+    size = int(fmt.get("size_pt", 14))
+    spacing = float(fmt.get("line_spacing", 1.5))
+    margins = fmt.get("margins_cm") or {}
+
     font = _register_cyrillic_font()
     styles = getSampleStyleSheet()
     for name in ("Normal", "Title", "Heading1", "Heading2"):
         styles[name].fontName = font
+    styles["Normal"].fontSize = size
+    styles["Normal"].leading = size * spacing
+    for name in ("Heading1", "Heading2"):
+        styles[name].fontSize = size
+    if fmt.get("heading_center", True):
+        styles["Heading1"].alignment = 1  # center
 
     story: List[Any] = []
 
@@ -171,6 +226,8 @@ def to_pdf(doc: Dict[str, Any], out_path: str) -> str:
     story.append(PageBreak())
 
     def add_block(title: str, text: str, level: str = "Heading1"):
+        if level == "Heading1" and fmt.get("heading_upper", True):
+            title = title.upper()
         story.append(Paragraph(title, styles[level]))
         for para in _paras(text):
             story.append(Paragraph(para.replace("\n", "<br/>"), styles["Normal"]))
@@ -187,7 +244,13 @@ def to_pdf(doc: Dict[str, Any], out_path: str) -> str:
     for i, r in enumerate(doc.get("references") or [], 1):
         story.append(Paragraph(f"{i}. {r}", styles["Normal"]))
 
-    SimpleDocTemplate(out_path, pagesize=A4).build(story)
+    SimpleDocTemplate(
+        out_path, pagesize=A4,
+        topMargin=(margins.get("top", 1.5)) * cm,
+        bottomMargin=(margins.get("bottom", 1.5)) * cm,
+        leftMargin=(margins.get("left", 1.0)) * cm,
+        rightMargin=(margins.get("right", 2.5)) * cm,
+    ).build(story)
     return out_path
 
 
