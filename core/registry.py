@@ -11,32 +11,13 @@
 
 from __future__ import annotations
 
-import json
-import os
-import sys
-from pathlib import Path
 from typing import Optional
 
 from .academic import AcademicWriter
 from .llm import LLMGateway
+from .proc import import_processor
 from .rag import RagService
 from .skills import Skill, SkillRegistry
-
-
-# --------------------------------------------------------------------------- #
-# Доступ к processor (лежит в agents/study). Добавляем путь при необходимости.
-# --------------------------------------------------------------------------- #
-def _import_processor():
-    try:
-        import processor  # type: ignore
-        return processor
-    except ImportError:
-        here = Path(__file__).resolve().parent.parent  # корень репозитория
-        candidate = here / "agents" / "study"
-        if candidate.exists():
-            sys.path.insert(0, str(candidate))
-        import processor  # type: ignore
-        return processor
 
 
 # Человеко-понятные описания операций для манифеста.
@@ -72,7 +53,7 @@ _OP_CATEGORY = {
 
 
 def _register_processor_skills(reg: SkillRegistry) -> None:
-    processor = _import_processor()
+    processor = import_processor()
     JobSpec = processor.JobSpec
     dispatch = processor.dispatch
 

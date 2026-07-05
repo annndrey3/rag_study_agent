@@ -9,27 +9,15 @@ RagService — конвейер ретрив-augmented generation.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..llm import LLMGateway
+from ..proc import import_processor
 from .chunk import chunk_text
 from .store import VectorStore
 
 _READABLE_MD = {".md", ".markdown", ".txt"}
-
-
-def _import_processor():
-    try:
-        import processor  # type: ignore
-        return processor
-    except ImportError:
-        candidate = Path(__file__).resolve().parents[2] / "agents" / "study"
-        if candidate.exists():
-            sys.path.insert(0, str(candidate))
-        import processor  # type: ignore
-        return processor
 
 
 class RagService:
@@ -63,7 +51,7 @@ class RagService:
         p = Path(path)
         if p.suffix.lower() in _READABLE_MD:
             return p.read_text(encoding="utf-8", errors="ignore")
-        return _import_processor().convert.to_markdown(str(p))
+        return import_processor().convert.to_markdown(str(p))
 
     # ------------------------------------------------------------------ #
     def ingest_file(

@@ -13,6 +13,7 @@ AcademicWriter — сквозной конвейер украинской ака
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -110,7 +111,7 @@ class AcademicWriter:
         return self.gateway.chat(
             prompt,
             system="Ти academic writer. Пишеш академічний текст українською мовою.",
-            tier="fast",
+            tier=os.getenv("LLM_SECTION_TIER", "fast"),
         ).strip()
 
     def intro(self, topic: str, collection: str, spec: Dict[str, Any]) -> str:

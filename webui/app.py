@@ -90,7 +90,6 @@ def system() -> Dict[str, Any]:
         ollama_root = ollama_root[:-3]
     ollama_tags = ollama_root + "/api/tags"
     services = {
-        "markitdown-mcp": _ping(os.getenv("MCP_PING", "http://markitdown-mcp:5180/")),
         "study-agent": _ping(os.getenv("WORKER_PING", "http://study-agent:5181/")),
         "orchestrator": _ping(os.getenv("ORCH_PING", "http://orchestrator:5182/")),
         "qdrant": _ping(QDRANT_URL + "/readyz"),

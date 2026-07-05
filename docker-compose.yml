@@ -1,24 +1,17 @@
+# Единый образ платформы (core+processor) обслуживает несколько сервисов —
+# различаются командой запуска. Конфигурация моделей — в .env (см. .env.example);
+# значения ниже — лишь дефолты на случай отсутствия .env и намеренно совпадают
+# с целью проекта (украиноязычная Lapa + мультиязычные эмбеддинги bge-m3).
+#
+# Порты сервисов публикуются на 127.0.0.1 (только localhost): панель управления
+# запускает произвольные скилы и работает с файлами — наружу её выставлять нельзя
+# без отдельной аутентификации.
 services:
-  # MCP Server — «глаза» (MarkItDown). Порт 5180.
-  # ENTRYPOINT образа = markitdown-mcp, поэтому command — только флаги.
-  markitdown-mcp:
-    build:
-      context: ./markitdown-main/packages/markitdown-mcp
-    environment:
-      - MARKITDOWN_ENABLE_PLUGINS=true
-    ports:
-      - "5180:5180"
-    command: ["--http", "--host", "0.0.0.0", "--port", "5180"]
-    volumes:
-      - ./shared_workspace:/app/workspace
-    networks:
-      - agent-net
-
   # Qdrant — векторная база для RAG. Порт 5185 (API 6333).
   qdrant:
     image: qdrant/qdrant:latest
     ports:
-      - "5185:6333"
+      - "127.0.0.1:5185:6333"
     volumes:
       - qdrant_data:/qdrant/storage
     networks:
@@ -32,7 +25,7 @@ services:
     image: ollama/ollama:latest
     profiles: ["local-ollama"]
     ports:
-      - "5184:11434"
+      - "127.0.0.1:5184:11434"
     volumes:
       - ollama_data:/root/.ollama
     networks:
@@ -55,24 +48,21 @@ services:
     command: ["python", "worker.py"]
     depends_on:
       - qdrant
-      - markitdown-mcp
     environment:
       - WORKSPACE=/app/workspace
       - PORT=5181
       - AUTO_CONVERT=1
-      - USE_MCP=0
-      - MCP_SERVER_URL=http://markitdown-mcp:5180/mcp
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
       - QDRANT_URL=${QDRANT_URL:-http://qdrant:6333}
-      - LLM_FAST_MODEL=${LLM_FAST_MODEL:-gemma2:2b}
-      - LLM_LOCAL_QUALITY_MODEL=${LLM_LOCAL_QUALITY_MODEL:-gemma2:2b}
-      - LLM_EMBED_MODEL=${LLM_EMBED_MODEL:-nomic-embed-text}
+      - LLM_FAST_MODEL=${LLM_FAST_MODEL:-hf.co/lapa-llm/lapa-v0.1.2-instruct-GGUF:Q4_K_S}
+      - LLM_LOCAL_QUALITY_MODEL=${LLM_LOCAL_QUALITY_MODEL:-hf.co/lapa-llm/lapa-v0.1.2-instruct-GGUF:Q4_K_S}
+      - LLM_EMBED_MODEL=${LLM_EMBED_MODEL:-bge-m3}
       - LLM_QUALITY_MODEL=${LLM_QUALITY_MODEL:-gpt-4o}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "5181:5181"
+      - "127.0.0.1:5181:5181"
     volumes:
       - ./shared_workspace:/app/workspace
     networks:
@@ -94,28 +84,15 @@ services:
       - GOAL=${GOAL:-}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
       - QDRANT_URL=${QDRANT_URL:-http://qdrant:6333}
-      - LLM_FAST_MODEL=${LLM_FAST_MODEL:-gemma2:2b}
-      - LLM_LOCAL_QUALITY_MODEL=${LLM_LOCAL_QUALITY_MODEL:-gemma2:2b}
-      - LLM_EMBED_MODEL=${LLM_EMBED_MODEL:-nomic-embed-text}
+      - LLM_FAST_MODEL=${LLM_FAST_MODEL:-hf.co/lapa-llm/lapa-v0.1.2-instruct-GGUF:Q4_K_S}
+      - LLM_LOCAL_QUALITY_MODEL=${LLM_LOCAL_QUALITY_MODEL:-hf.co/lapa-llm/lapa-v0.1.2-instruct-GGUF:Q4_K_S}
+      - LLM_EMBED_MODEL=${LLM_EMBED_MODEL:-bge-m3}
       - LLM_QUALITY_MODEL=${LLM_QUALITY_MODEL:-gpt-4o}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "5182:5182"
-    volumes:
-      - ./shared_workspace:/app/workspace
-    networks:
-      - agent-net
-
-  # Web-Dev Agent — простой дашборд файлов. Порт 5183.
-  web-agent:
-    build: ./agents/webdev
-    environment:
-      - WORKSPACE=/app/workspace
-      - PORT=5183
-    ports:
-      - "5183:5183"
+      - "127.0.0.1:5182:5182"
     volumes:
       - ./shared_workspace:/app/workspace
     networks:
@@ -132,20 +109,19 @@ services:
     depends_on:
       - qdrant
       - study-agent
-      - markitdown-mcp
     environment:
       - WORKSPACE=/app/workspace
       - QDRANT_URL=${QDRANT_URL:-http://qdrant:6333}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
-      - LLM_FAST_MODEL=${LLM_FAST_MODEL:-gemma2:2b}
-      - LLM_LOCAL_QUALITY_MODEL=${LLM_LOCAL_QUALITY_MODEL:-gemma2:2b}
-      - LLM_EMBED_MODEL=${LLM_EMBED_MODEL:-nomic-embed-text}
+      - LLM_FAST_MODEL=${LLM_FAST_MODEL:-hf.co/lapa-llm/lapa-v0.1.2-instruct-GGUF:Q4_K_S}
+      - LLM_LOCAL_QUALITY_MODEL=${LLM_LOCAL_QUALITY_MODEL:-hf.co/lapa-llm/lapa-v0.1.2-instruct-GGUF:Q4_K_S}
+      - LLM_EMBED_MODEL=${LLM_EMBED_MODEL:-bge-m3}
       - LLM_QUALITY_MODEL=${LLM_QUALITY_MODEL:-gpt-4o}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-      - "5186:5186"
+      - "127.0.0.1:5186:5186"
     volumes:
       - ./shared_workspace:/app/workspace
     networks:

@@ -58,8 +58,11 @@ class Router:
         """Спланировать шаги под цель: LLM, с откатом на эвристику."""
         try:
             return self._plan_llm(goal)
-        except (LLMUnavailableError, Exception) as exc:  # noqa: BLE001
-            print(f"[router] LLM-планировщик недоступен ({exc}); оффлайн-режим")
+        except LLMUnavailableError as exc:
+            print(f"[router] LLM недоступен ({exc}); оффлайн-режим")
+            return self._plan_offline(goal)
+        except Exception as exc:  # noqa: BLE001 — баг планировщика не должен ронять прогон
+            print(f"[router] ошибка LLM-планировщика ({exc!r}); оффлайн-режим")
             return self._plan_offline(goal)
 
     def _plan_llm(self, goal: str) -> List[PlanStep]:
@@ -111,21 +114,34 @@ class Router:
             if not self.registry.has(step.skill):
                 results.append(StepResult(step.skill, False, error="скил не найден"))
                 continue
-            args = dict(step.args)
-            # Подставляем workspace любому скилу, который его принимает.
             handler = self.registry.get(step.skill).handler
-            try:
-                accepts_ws = "workspace" in inspect.signature(handler).parameters
-            except (TypeError, ValueError):
-                accepts_ws = False
-            if accepts_ws:
-                args.setdefault("workspace", self.workspace)
+            args = self._prepare_args(handler, step.args)
             try:
                 out = self.registry.run(step.skill, **args)
                 results.append(StepResult(step.skill, True, output=out))
             except Exception as exc:  # noqa: BLE001
                 results.append(StepResult(step.skill, False, error=str(exc)))
         return results
+
+    def _prepare_args(self, handler, raw_args: Dict[str, Any]) -> Dict[str, Any]:
+        """Подготовить аргументы шага перед вызовом обработчика.
+
+        Отбрасываем ключи, которых обработчик не принимает (защита от
+        галлюцинаций LLM-плана — иначе вызов упадёт с TypeError), и
+        подставляем workspace любому скилу, который его принимает.
+        """
+        args = dict(raw_args)
+        try:
+            params = inspect.signature(handler).parameters
+        except (TypeError, ValueError):
+            return args  # сигнатуру не прочитать — передаём как есть
+        accepts_kwargs = any(p.kind is p.VAR_KEYWORD for p in params.values())
+        if not accepts_kwargs:
+            for key in [k for k in args if k not in params]:
+                args.pop(key)
+        if "workspace" in params:
+            args.setdefault("workspace", self.workspace)
+        return args
 
     def run(self, goal: str) -> Dict[str, Any]:
         plan = self.plan(goal)
