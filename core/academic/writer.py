@@ -35,6 +35,7 @@ from ..proc import import_processor
 from ..rag import RagService
 from . import export
 from .methodology import RequirementsSpec, check_compliance, extract_spec
+from .reviewer import review_part
 from .templates import (
     DEFAULT_META,
     WORK_TYPES,
@@ -199,6 +200,66 @@ class AcademicWriter:
         return refs
 
     # ------------------------------------------------------------------ #
+    def _redraft(self, topic: str, unit_title: str, collection: str, words: int,
+                 rules_hint: str, fix: str) -> str:
+        """Перегенерировать часть с учётом замечаний рецензента."""
+        hint = rules_hint
+        if fix:
+            hint = (hint + "; " if hint else "") + f"Врахуй зауваження рецензента: {fix}"
+        return self._draft(topic, unit_title, collection, words, hint)
+
+    def _review_and_revise(self, doc: Dict[str, Any], topic: str, rules_hint: str,
+                           collection: str, words: int, *, max_revisions: int = 1,
+                           min_score: int = 70) -> Dict[str, Any]:
+        """Рецензировать части работы (Gemini) и переписать слабые.
+
+        Каждая часть = отдельная проверка «подагентом»-рецензентом; при вердикте
+        «на доработку» часть перегенерируется по указаниям, до max_revisions раз.
+        """
+        editable = [("Вступ", lambda: doc["intro"],
+                     lambda t: doc.__setitem__("intro", t))]
+        for s in doc.get("sections", []) or []:
+            if s.get("subsections"):
+                for sub in s["subsections"]:
+                    editable.append((
+                        f"{sub['number']} {sub['title']}",
+                        (lambda sub=sub: sub.get("body", "")),
+                        (lambda t, sub=sub: sub.__setitem__("body", t)),
+                    ))
+            else:
+                editable.append((
+                    f"{s['number']} {s['title']}",
+                    (lambda s=s: s.get("body", "")),
+                    (lambda t, s=s: s.__setitem__("body", t)),
+                ))
+        editable.append(("Висновки", lambda: doc["conclusions"],
+                         lambda t: doc.__setitem__("conclusions", t)))
+
+        report: List[Dict[str, Any]] = []
+        for name, get, set_ in editable:
+            text = get()
+            if not (text or "").strip():
+                continue
+            attempts: List[Dict[str, Any]] = []
+            verdict: Dict[str, Any] = {"ok": True}
+            for attempt in range(max_revisions + 1):
+                verdict = review_part(self.gateway, part=name, text=text, topic=topic,
+                                      rules_hint=rules_hint, min_score=min_score)
+                attempts.append({"attempt": attempt, "ok": verdict["ok"],
+                                 "score": verdict["score"], "issues": verdict["issues"]})
+                if verdict["ok"] or attempt == max_revisions:
+                    break
+                text = self._redraft(topic, name, collection, words, rules_hint,
+                                     verdict["fix_instruction"])
+                set_(text)
+            report.append({"part": name, "final_ok": verdict["ok"], "attempts": attempts})
+        return {
+            "ok": all(r["final_ok"] for r in report),
+            "still_weak": [r["part"] for r in report if not r["final_ok"]],
+            "parts": report,
+        }
+
+    # ------------------------------------------------------------------ #
     def write(
         self,
         topic: str,
@@ -210,6 +271,9 @@ class AcademicWriter:
         formats: Sequence[str] = ("md", "docx"),
         out_dir: Optional[str] = None,
         methodology: Optional[str] = None,
+        review: bool = False,
+        max_revisions: int = 1,
+        min_score: int = 70,
     ) -> Dict[str, Any]:
         wt = normalize_work_type(work_type)
         spec = WORK_TYPES[wt]
@@ -269,7 +333,15 @@ class AcademicWriter:
             "formatting": rules.formatting if rules else None,
         }
 
-        # 5. Проверка соответствия методичке
+        # 4.5 Рецензия (Gemini, тир review) + доработка слабых частей
+        review_report = None
+        if review:
+            review_report = self._review_and_revise(
+                doc, topic, rules_hint, collection, spec["words_per_unit"],
+                max_revisions=max_revisions, min_score=min_score,
+            )
+
+        # 5. Проверка соответствия методичке (после доработки)
         compliance = check_compliance(doc, rules) if rules else None
 
         # 6. Экспорт
@@ -284,6 +356,7 @@ class AcademicWriter:
             "ingested": ingested,
             "methodology": rules.to_dict() if rules else None,
             "compliance": compliance,
+            "review": review_report,
             "outline": [
                 {"number": s["number"], "title": s["title"],
                  "subsections": [x["title"] for x in s["subsections"]] if s["subsections"] else []}

@@ -59,6 +59,8 @@ services:
       - LLM_EMBED_MODEL=${LLM_EMBED_MODEL:-bge-m3}
       - LLM_QUALITY_MODEL=${LLM_QUALITY_MODEL:-gpt-4o}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - LLM_REVIEW_MODEL=${LLM_REVIEW_MODEL:-gemini-2.0-flash}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -89,6 +91,8 @@ services:
       - LLM_EMBED_MODEL=${LLM_EMBED_MODEL:-bge-m3}
       - LLM_QUALITY_MODEL=${LLM_QUALITY_MODEL:-gpt-4o}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - LLM_REVIEW_MODEL=${LLM_REVIEW_MODEL:-gemini-2.0-flash}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -118,6 +122,8 @@ services:
       - LLM_EMBED_MODEL=${LLM_EMBED_MODEL:-bge-m3}
       - LLM_QUALITY_MODEL=${LLM_QUALITY_MODEL:-gpt-4o}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - LLM_REVIEW_MODEL=${LLM_REVIEW_MODEL:-gemini-2.0-flash}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

@@ -39,3 +39,18 @@ def test_candidates_filter_unavailable_and_fallback(monkeypatch):
 def test_unknown_tier_raises():
     with pytest.raises(KeyError):
         default_policy().candidates("does-not-exist")
+
+
+def test_review_tier_prefers_gemini(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "g-test")
+    pol = default_policy()
+    assert "review" in pol.tiers
+    assert pol.candidates("review")[0].name == "gemini"
+
+
+def test_gemini_available_only_with_key(monkeypatch):
+    p = Provider("gemini", "gemini-2.0-flash", "https://x/", "")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert p.available is False
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    assert p.available is True

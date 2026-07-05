@@ -14,7 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from .academic import AcademicWriter, extract_spec
+from .academic import AcademicWriter, extract_spec, review_part
 from .llm import LLMGateway
 from .proc import import_processor
 from .rag import RagService
@@ -183,11 +183,12 @@ def _register_academic_pipeline(reg: SkillRegistry, gw: LLMGateway, rag: RagServ
 
     def write(topic: str, work_type: str = "курсова", sources=None,
               collection: str = "coursework", meta=None, formats=None,
-              methodology=None, workspace: str = "."):
+              methodology=None, review=False, max_revisions=1, workspace: str = "."):
         return writer.write(
             topic, work_type=work_type, sources=sources, collection=collection,
             workspace=workspace, meta=meta, formats=formats or ["md", "docx"],
             out_dir=workspace, methodology=methodology,
+            review=bool(review), max_revisions=int(max_revisions),
         )
 
     def read_methodology(path: str, workspace: str = "."):
@@ -195,6 +196,9 @@ def _register_academic_pipeline(reg: SkillRegistry, gw: LLMGateway, rag: RagServ
         if not m.exists():
             raise FileNotFoundError(f"Методичку не знайдено: {m}")
         return extract_spec(writer._read_text(str(m)), gw).to_dict()
+
+    def review(topic: str, part: str, text: str, min_score: int = 70):
+        return review_part(gw, part=part, text=text, topic=topic, min_score=int(min_score))
 
     reg.register(Skill(
         "academic.write",
@@ -206,6 +210,8 @@ def _register_academic_pipeline(reg: SkillRegistry, gw: LLMGateway, rag: RagServ
                 "meta": "dict? (university/faculty/author/supervisor/...)",
                 "formats": "list?",
                 "methodology": "str? (файл методички -> строгі правила й перевірка)",
+                "review": "bool? (рецензія Gemini + доробка слабких частин)",
+                "max_revisions": "int? (скільки разів доробляти, типово 1)",
                 "workspace": "str?"},
         source="llm",
     ))
@@ -214,6 +220,14 @@ def _register_academic_pipeline(reg: SkillRegistry, gw: LLMGateway, rag: RagServ
         "Прочитати методичку і повернути витягнуті правила (специфікацію) — перевірити, як модель зрозуміла вимоги",
         read_methodology, category="academic", tier="quality",
         params={"path": "str (файл методички)", "workspace": "str?"},
+        source="llm",
+    ))
+    reg.register(Skill(
+        "academic.review",
+        "Рецензія однієї частини роботи (Gemini): вердикт ok/score + що доробити",
+        review, category="academic", tier="review",
+        params={"topic": "str", "part": "str (назва частини)", "text": "str",
+                "min_score": "int? (поріг приймання, типово 70)"},
         source="llm",
     ))
 

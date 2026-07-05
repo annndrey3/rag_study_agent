@@ -268,6 +268,8 @@ class AcademicReq(BaseModel):
     meta: Dict[str, Any] = {}
     formats: List[str] = ["md", "docx", "pdf"]
     methodology: Optional[str] = None  # файл методички -> строгие правила
+    review: bool = False               # рецензия Gemini + доработка
+    max_revisions: int = 1
 
 
 @app.post("/api/academic/write")
@@ -276,6 +278,7 @@ def academic_write(req: AcademicReq) -> Dict[str, Any]:
         req.topic, work_type=req.work_type, sources=req.sources,
         collection=req.collection, workspace=WORKSPACE, meta=req.meta,
         formats=req.formats, out_dir=WORKSPACE, methodology=req.methodology,
+        review=req.review, max_revisions=req.max_revisions,
     ))
     return {"task_id": tid}
 
@@ -289,6 +292,22 @@ def academic_methodology(req: MethodologyReq) -> Dict[str, Any]:
     """Извлечь правила из методички и вернуть — «как модель поняла требования»."""
     tid = _spawn("academic.methodology", req.path,
                  lambda: registry.run("academic.methodology", path=req.path, workspace=WORKSPACE))
+    return {"task_id": tid}
+
+
+class ReviewReq(BaseModel):
+    topic: str
+    part: str
+    text: str
+    min_score: int = 70
+
+
+@app.post("/api/academic/review")
+def academic_review(req: ReviewReq) -> Dict[str, Any]:
+    """Рецензия части работы моделью-контролёром (Gemini, тир review)."""
+    tid = _spawn("academic.review", req.part, lambda: registry.run(
+        "academic.review", topic=req.topic, part=req.part, text=req.text,
+        min_score=req.min_score))
     return {"task_id": tid}
 
 

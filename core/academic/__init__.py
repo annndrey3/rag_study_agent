@@ -8,6 +8,7 @@ academic — вертикаль академических работ (курс�
 from .writer import AcademicWriter
 from . import export
 from .methodology import RequirementsSpec, check_compliance, extract_spec
+from .reviewer import review_part, review_work
 
 __all__ = [
     "AcademicWriter",
@@ -15,4 +16,6 @@ __all__ = [
     "RequirementsSpec",
     "extract_spec",
     "check_compliance",
+    "review_part",
+    "review_work",
 ]
